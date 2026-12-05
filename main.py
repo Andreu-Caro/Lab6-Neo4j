@@ -64,6 +64,13 @@ def query4(session, region, date):
                     {"region": region,
                      "date": date})
 
+def create_indexes(session):
+    session.run("CREATE RANGE INDEX idx_lineitem_shipdate IF NOT EXISTS FOR (li:Lineitem) ON (li.l_shipdate)")
+    session.run("CREATE RANGE INDEX idx_part_size IF NOT EXISTS FOR (p:Part) ON (p.p_size)")
+    session.run("CREATE TEXT INDEX idx_part_type IF NOT EXISTS FOR (p:Part) ON (p.p_type)")
+    session.run("CREATE RANGE INDEX idx_customer_segment IF NOT EXISTS FOR (c:Customer) ON (c.c_mktsegment)")
+    session.run("CREATE RANGE INDEX idx_orders_date IF NOT EXISTS FOR (o:Orders) ON (o.o_orderdate)")
+    print("Índexs creats amb èxit!")
 
 def populate_db(session):
     # Clear existing database
@@ -298,9 +305,10 @@ def main():
     driver = GraphDatabase.driver(URI, auth=AUTH)
     session = driver.session()
     populate_db(session)
+    create_indexes(session)
 
     print_menu()
-    op = int(input("Introduir el numero corresponent"))
+    op = int(input("Introduir el numero corresponent: "))
 
     while op != -1:
         if op == 0:
@@ -349,7 +357,7 @@ def main():
                 print(row)
 
         print_menu()
-        op = int(input("Introduir el numero corresponent.\n"))
+        op = int(input("Introduir el numero corresponent: "))
     session.close()
     driver.close()
 
