@@ -67,6 +67,8 @@ def query4(session, region, date):
 
 def populate_db(session):
     # Clear existing database
+    print("Poblant la base de dades amb dades d'exemple...")
+    random.seed(69)
     session.run("MATCH (n) DETACH DELETE n")
 
     # 1. Regions
