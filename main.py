@@ -230,6 +230,50 @@ def populate_db(session):
                 ship_date=ship_date.isoformat()
             )
 
+    # 7. Caso garantizado para que todos los ejemplos del menú siempre devuelvan resultados
+    session.run(
+        """
+        MATCH (n:Nation {n_nationkey: 1}) // SPAIN (en EUROPE)
+        CREATE (s:Supplier {
+            s_suppkey: 999,
+            s_name: 'Supplier#999',
+            s_address: 'Carrer Garantia 1',
+            s_phone: '+34-600-999-999',
+            s_acctbal: 5000.0,
+            s_comment: 'Guaranteed supplier'
+        })-[:IN_NATION]->(n)
+        CREATE (c:Customer {
+            c_custkey: 999,
+            c_name: 'Customer#999',
+            c_mktsegment: 'BUILDING'
+        })-[:IN_NATION]->(n)
+        CREATE (p:Part {
+            p_partkey: 999,
+            p_mfgr: 'Manufacturer#1',
+            p_type: 'STANDARD BRASS',
+            p_size: 15
+        })
+        CREATE (s)-[:SUPPLIES {ps_supplycost: 50.0, ps_availqty: 10}]->(p)
+        CREATE (o:Orders {
+            o_orderkey: 999,
+            o_orderdate: date('1995-05-01'),
+            o_shippriority: 1
+        })-[:PLACED_BY]->(c)
+        CREATE (li:Lineitem {
+            l_linenumber: 1,
+            l_quantity: 10,
+            l_extendedprice: 1000.0,
+            l_discount: 0.05,
+            l_tax: 0.04,
+            l_returnflag: 'A',
+            l_linestatus: 'F',
+            l_shipdate: date('1995-05-15')
+        })
+        CREATE (li)-[:IN_ORDER]->(o)
+        CREATE (li)-[:SUPPLIED_BY]->(s)
+        """
+    )
+
     print("Base de dades poblada amb èxit!")
 
 def valid_date(date):
