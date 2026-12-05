@@ -1,5 +1,5 @@
 import random
-from datetime import date, timedelta
+from datetime import date, timedelta, datetime
 from neo4j import GraphDatabase
 
 URI = "neo4j://127.0.0.1:7687"
@@ -230,30 +230,82 @@ def populate_db(session):
                 ship_date=ship_date.isoformat()
             )
 
-    print("Database populated successfully!")
+    print("Base de dades poblada amb èxit!")
+
+def valid_date(date):
+    try:
+        datetime.strptime(date, "%Y-%m-%d")
+    except ValueError:
+        return False
+    return True
+
+def print_menu():
+    print("\n Quina accio vols realitzar?\n",
+          "[1] Executar query 1\n",
+          "[2] Executar query 2\n",
+          "[3] Executar query 3\n",
+          "[4] Executar query 4\n",
+          "[0] Veure el graf\n",
+          "[-1] Exit")
 
 def main():
-    with GraphDatabase.driver(URI, auth=AUTH) as driver:
-        with driver.session() as session:
-            populate_db(session)
+    driver = GraphDatabase.driver(URI, auth=AUTH)
+    session = driver.session()
+    populate_db(session)
 
-            print("\nQuery 1: ")
-            result = query1(session, "1996-01-01").data()
-            for record in result:
-                print(record)
-            print("\nQuery 2: ")
-            result = query2(session, 15, "BRASS", "EUROPE").data()
-            for record in result:
-                print(record)
-            print("\nQuery 3: ")
-            result = query3(session, "BUILDING", "1995-08-01", "1995-03-01").data()
-            for record in result:
-                print(record)
-            print("\nQuery 4: ")
-            result = query4(session, "EUROPE", "1995-01-01").data()
-            for record in result:
-                print(record)
+    print_menu()
+    op = int(input("Introduir el numero corresponent"))
 
+    while op != -1:
+        if op == 0:
+            for item in session.run("MATCH (n)-[r]->(m) RETURN n, r, m"):
+                print(item)
+        
+        elif op == 1:
+            date_param = input("Introdueix un shipdate de lineatems en aquest format YYYY-mm-dd (per exemple 1996-01-01): ")
+            while not valid_date(date_param):
+                date_param = input("Introdueix un shipdate de lineatems en aquest format YYYY-mm-dd (per exemple 1996-01-01): ")
+
+            print("Query 1 resultats:")
+            for row in query1(session, date_param):
+                print(row)
+        
+        elif op == 2:
+            size = input("Introdueix un part size (per exemple 15): ")
+            while not size.isdigit():
+                size = input("Introdueix un part size (per exemple 15): ")
+            type_ = input("Introdueix un part type (per exemple 'BRASS'): ")
+            region = input("Introdueix un nom de regio (per exemple 'EUROPE'): ")
+            print("Query 2 resultats:")
+            for row in query2(session, int(size), type_, region):
+                print(row)
+        
+        elif op == 3:
+            segment = input("Introdueix un mktsegment de customer (per exemple 'BUILDING'): ")
+            date1 = input("Introdueix un orderdate de order en format YYYY-mm-dd (per exemple 1995-08-01): ")
+            while not valid_date(date1):
+                 date1 = input("Introdueix un orderdate de order en format YYYY-mm-dd (per exemple 1995-08-01): ")
+            date2 = input("Introdueix un shipdate de lineitems en format YYYY-mm-dd (per exemple 1995-03-01): ")
+            while not valid_date(date2):
+                 date2 = input("Introdueix un shipdate de lineitems en format YYYY-mm-dd (per exemple 1995-03-01): ")
+
+            print("Query 3 resultats:")
+            for row in query3(session, segment, date1, date2):
+                print(row)
+
+        elif op == 4:
+            region = input("Introdueix un nom de regio (per exemple 'EUROPE'): ")
+            date_param = input("Introdueix un orderdate de order en format YYYY-mm-dd (per exemple 1995-01-01): ")
+            while not valid_date(date_param):
+                date_param = input("Introdueix un orderdate de order en format YYYY-mm-dd (per exemple 1995-01-01): ")
+            print("Query 4 resultats:")
+            for row in query4(session, region, date_param):
+                print(row)
+
+        print_menu()
+        op = int(input("Introduir el numero corresponent.\n"))
+    session.close()
+    driver.close()
 
 if __name__ == "__main__":
     main()
