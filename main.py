@@ -1,9 +1,9 @@
+import random
+from datetime import date, timedelta
 from neo4j import GraphDatabase
 
 URI = "neo4j://127.0.0.1:7687"
 AUTH = ("neo4j", "cbdelab6")
-
-"""
 
 def query1(session, date):
     return session.run("MATCH (li: Lineitem) "
@@ -21,10 +21,10 @@ def query1(session, date):
 # El ends with  solo verifica si termina con el sufijo dicho                    
 
 def query2(session, size, type_, region):
-    return ession.run("MATCH (p: Part) "
+    return session.run( "MATCH (p:Part) "
                     "WHERE p.p_size = $size AND p.p_type ENDS WITH $type "
-                    "MATCH (p)<-[:PS_PART]-(ps: PartSupp)-[:PS_SUPP]->(s: Supplier)"
-                    "-[:IN_NATION]->(n: Nation)-[:IN_REGION]->(r: Region {r_name: $region}) "
+                    "MATCH (p)<-[ps:SUPPLIES]-(s:Supplier)"
+                    "-[:IN_NATION]->(n:Nation)-[:IN_REGION]->(r:Region {r_name: $region}) "
                     "WITH p, min(ps.ps_supplycost) AS mincost, collect({ps: ps, s: s, n: n}) AS rows "
                     "UNWIND rows AS row "
                     "WITH p, mincost, row "
@@ -34,10 +34,8 @@ def query2(session, size, type_, region):
                     "row.s.s_address AS s_address, row.s.s_phone AS s_phone, "
                     "row.s.s_comment AS s_comment "
                     "ORDER BY s_acctbal DESC, n_name, s_name, p_partkey",
-                    {"size": size,
-                     "type": type_,
-                     "region": region})
-
+                    {"size": size, "type": type_, "region": region}
+    )
 
 def query3(session, mkt_segment, date1, date2):
     return session.run("MATCH (c: Customer {c_mktsegment: $mkt_segment})<-[:PLACED_BY]-(o: Orders)"
@@ -65,30 +63,197 @@ def query4(session, region, date):
                     "ORDER BY revenue DESC",
                     {"region": region,
                      "date": date})
-"""
 
+
+def populate_db(session):
+    # Clear existing database
+    session.run("MATCH (n) DETACH DELETE n")
+
+    # 1. Regions
+    regions = [
+        (1, "EUROPE"),
+        (2, "AMERICA"),
+        (3, "ASIA")
+    ]
+    for r_key, r_name in regions:
+        session.run(
+            "CREATE (:Region {r_regionkey: $r_key, r_name: $r_name})",
+            r_key=r_key, r_name=r_name
+        )
+
+    # 2. Nations (linked to Regions)
+    nations = [
+        (1, "SPAIN", 1),
+        (2, "FRANCE", 1),
+        (3, "USA", 2),
+        (4, "JAPAN", 3)
+    ]
+    for n_key, n_name, r_key in nations:
+        session.run(
+            """
+            MATCH (r:Region {r_regionkey: $r_key})
+            CREATE (n:Nation {n_nationkey: $n_key, n_name: $n_name})-[:IN_REGION]->(r)
+            """,
+            n_key=n_key, n_name=n_name, r_key=r_key
+        )
+
+    # 3. Suppliers (linked to Nations)
+    for s_key in range(1, 11):
+        n_key = random.choice([1, 2, 3, 4])
+        session.run(
+            """
+            MATCH (n:Nation {n_nationkey: $n_key})
+            CREATE (s:Supplier {
+                s_suppkey: $s_key,
+                s_name: $s_name,
+                s_address: $s_address,
+                s_phone: $s_phone,
+                s_acctbal: $s_acctbal,
+                s_comment: 'Sample supplier comment'
+            })-[:IN_NATION]->(n)
+            """,
+            n_key=n_key,
+            s_key=s_key,
+            s_name=f"Supplier#{s_key}",
+            s_address=f"Street {s_key}",
+            s_phone=f"+34-600-000-{s_key:03d}",
+            s_acctbal=round(random.uniform(1000.0, 9000.0), 2)
+        )
+
+    # 4. Customers (linked to Nations)
+    segments = ["BUILDING", "AUTOMOBILE", "MACHINERY"]
+    for c_key in range(1, 16):
+        n_key = random.choice([1, 2, 3, 4])
+        session.run(
+            """
+            MATCH (n:Nation {n_nationkey: $n_key})
+            CREATE (c:Customer {
+                c_custkey: $c_key,
+                c_name: $c_name,
+                c_mktsegment: $segment
+            })-[:IN_NATION]->(n)
+            """,
+            n_key=n_key,
+            c_key=c_key,
+            c_name=f"Customer#{c_key}",
+            segment=random.choice(segments)
+        )
+
+    # 5. Parts & SUPPLIES relationships (replaces PartSupp table to a relationship attribute)
+    part_types = ["STANDARD BRASS", "SMALL BRASS", "ECONOMY STEEL"]
+    for p_key in range(1, 11):
+        session.run(
+            """
+            CREATE (:Part {
+                p_partkey: $p_key,
+                p_mfgr: $mfgr,
+                p_type: $p_type,
+                p_size: $p_size
+            })
+            """,
+            p_key=p_key,
+            mfgr=f"Manufacturer#{random.randint(1, 5)}",
+            p_type=random.choice(part_types),
+            p_size=random.choice([10, 15, 20])
+        )
+
+        # Link each part to 3 random suppliers directly via SUPPLIES
+        chosen_suppliers = random.sample(range(1, 11), 3)
+        for s_key in chosen_suppliers:
+            session.run(
+                """
+                MATCH (p:Part {p_partkey: $p_key})
+                MATCH (s:Supplier {s_suppkey: $s_key})
+                CREATE (s)-[:SUPPLIES {
+                    ps_supplycost: $cost,
+                    ps_availqty: $qty
+                }]->(p)
+                """,
+                p_key=p_key,
+                s_key=s_key,
+                cost=round(random.uniform(10.0, 500.0), 2),
+                qty=random.randint(1, 100)
+            )
+
+    # 6. Orders & Lineitems
+    base_date = date(1995, 1, 1)
+    for o_key in range(1, 26):
+        c_key = random.randint(1, 15)
+        order_date = base_date + timedelta(days=random.randint(0, 365))
+
+        session.run(
+            """
+            MATCH (c:Customer {c_custkey: $c_key})
+            CREATE (o:Orders {
+                o_orderkey: $o_key,
+                o_orderdate: date($order_date),
+                o_shippriority: $priority
+            })-[:PLACED_BY]->(c)
+            """,
+            c_key=c_key,
+            o_key=o_key,
+            order_date=order_date.isoformat(),
+            priority=random.randint(0, 3)
+        )
+
+        # Create 2 to 4 lineitems per order
+        for l_num in range(1, random.randint(3, 5)):
+            s_key = random.randint(1, 10)
+            ship_date = order_date + timedelta(days=random.randint(5, 60))
+
+            session.run(
+                """
+                MATCH (o:Orders {o_orderkey: $o_key})
+                MATCH (s:Supplier {s_suppkey: $s_key})
+                CREATE (li:Lineitem {
+                    l_linenumber: $l_num,
+                    l_quantity: $qty,
+                    l_extendedprice: $price,
+                    l_discount: $discount,
+                    l_tax: $tax,
+                    l_returnflag: $rflag,
+                    l_linestatus: $lstatus,
+                    l_shipdate: date($ship_date)
+                })
+                CREATE (li)-[:IN_ORDER]->(o)
+                CREATE (li)-[:SUPPLIED_BY]->(s)
+                """,
+                o_key=o_key,
+                s_key=s_key,
+                l_num=l_num,
+                qty=random.randint(1, 50),
+                price=round(random.uniform(100.0, 5000.0), 2),
+                discount=round(random.uniform(0.0, 0.10), 2),
+                tax=round(random.uniform(0.0, 0.08), 2),
+                rflag=random.choice(["A", "N", "R"]),
+                lstatus=random.choice(["F", "O"]),
+                ship_date=ship_date.isoformat()
+            )
+
+    print("Database populated successfully!")
 
 def main():
-    print("1")
-    driver = GraphDatabase.driver(URI, auth=AUTH)
-    cypher = """
-        MATCH (n) DETACH DELETE n
-        """
-    driver.session().run(cypher)
-    print("2")
-    cypher = """
-    CREATE (r1:Region {r_regionkey: 1, r_name: 'EUROPE'})
-    """
-    driver.session().run(cypher)
-    print("3")
-    cypher = """
-        MATCH (r:Region)
-        RETURN r
-        """
-    print(driver.session().run(cypher).data())
-    print("4")
-    
-    driver.close()
+    with GraphDatabase.driver(URI, auth=AUTH) as driver:
+        with driver.session() as session:
+            populate_db(session)
+
+            print("\nQuery 1: ")
+            result = query1(session, "1996-01-01").data()
+            for record in result:
+                print(record)
+            print("\nQuery 2: ")
+            result = query2(session, 15, "BRASS", "EUROPE").data()
+            for record in result:
+                print(record)
+            print("\nQuery 3: ")
+            result = query3(session, "BUILDING", "1995-08-01", "1995-03-01").data()
+            for record in result:
+                print(record)
+            print("\nQuery 4: ")
+            result = query4(session, "EUROPE", "1995-01-01").data()
+            for record in result:
+                print(record)
+
 
 if __name__ == "__main__":
     main()
